@@ -60,6 +60,30 @@ python -m bot kill           # kill switch: square off and block entries
 python -m bot resume         # kill switch off
 ```
 
+### HUMAN vs AI duel
+
+📺 From the video *AI Trading Bot vs My Strategy* on the [channel](https://www.youtube.com/@LearnDevOpswithRaghib00).
+
+Three paper accounts trade the same Nifty 50 stocks on the same live prices, with the same costs and trading hours:
+
+| Account | Rules | Code |
+|---|---|---|
+| **YOU** | the 2021 rules: RSI + EMA10, long and short | `bot/strategy.py` |
+| **CLAUDE** | price action: a decisive candle that breaks recent highs/lows in line with the swing structure; stop ₹1–1.5, target 2× the stop | `bot/claude_strategy.py` (`claude:` in the config) |
+| **CLAUDE OPTIONS** | mirrors CLAUDE's trades by buying the at-the-money call (long) or put (short) | `bot/options_sim.py` |
+
+```bash
+cp config.example.yaml config.yaml   # the settings used in the video (3-minute candles, 10,000 shares)
+./run_duel.sh                        # full-screen dashboard; Ctrl-C to stop
+python tools/duel_summary.py         # trades, win rate, net P&L, best/worst per account
+python tools/replay_duel.py 2026-11-27 3m 10000   # replay a past day (Yahoo keeps ~7 days of 1m data)
+```
+
+Accounts are saved in `state/duel_*.json`; move them away to start a fresh duel. Run it during NSE market hours (09:15–15:30 IST).
+
+> [!NOTE]
+> Option premiums are **estimated** with the Black-Scholes formula from the live stock price (there's no free live option-chain feed). Real premiums, spreads and lot sizes differ. One day's result says nothing about which strategy is better: it's a coding demo on simulated money, not financial advice.
+
 ### Run it 24/7 with Docker
 
 ```bash
@@ -84,14 +108,20 @@ Run it on a small cloud VM rather than your laptop. The container restarts itsel
 - Yahoo data is delayed and limited, which is fine for demos and wrong for real trading. Use your broker's data API for anything serious.
 - In paper mode, fills use the last closed candle's price plus slippage. Real fills will differ.
 - The default cost numbers are placeholders.
-- Strategy is long-only.
+- Short selling is simulated freely; real intraday shorts have broker margin and availability rules.
 
 ## Project layout
 
 ```
 bot/
   indicators.py    EMA, RSI (causal; tested for look-ahead)
-  strategy.py      RSI + EMA rules
+  strategy.py      RSI + EMA rules (YOU, the 2021 rules)
+  claude_strategy.py  Claude's price-action / trend rules
+  duel.py          YOU vs CLAUDE vs CLAUDE OPTIONS runner
+  options_sim.py   simulated options account (Black-Scholes estimates)
+  display.py       full-screen dashboard
+  universe.py      liquid NSE stocks for `python -m bot scan`
+  banner.py        startup banner
   risk.py          limits, position size, stop/target
   costs.py         fees + slippage
   broker.py        paper broker + persistence
@@ -101,6 +131,9 @@ bot/
   alerts.py        Telegram alerts
   data.py          CSV / Yahoo / synthetic data
   cli.py           `python -m bot ...`
+tools/
+  duel_summary.py  summary of a saved duel
+  replay_duel.py   replay a past day through the duel
 tests/
 ```
 
