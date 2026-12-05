@@ -49,19 +49,60 @@ def load_csv(path: str) -> pd.DataFrame:
     return normalise(raw)
 
 
+# Intervals Yahoo does not offer are built by resampling a finer one.
+_BASE_INTERVAL = {"3m": "1m"}
+
+
+def resample_ohlc(df: pd.DataFrame, minutes: int) -> pd.DataFrame:
+    """Aggregate candles into `minutes`-minute candles aligned to the start of the day
+    (09:15 is a multiple of 3 and 5 minutes, so NSE sessions line up)."""
+    out = df.resample(f"{minutes}min", origin="start_day").agg(
+        {"open": "first", "high": "max", "low": "min", "close": "last", "volume": "sum"})
+    return out.dropna(subset=["open", "high", "low", "close"])
+
+
+def _finish(df: pd.DataFrame, interval: str) -> pd.DataFrame:
+    df = normalise(df)
+    if interval in _BASE_INTERVAL:
+        df = resample_ohlc(df, int(interval[:-1]))
+    return df
+
+
 def fetch_yfinance(symbol: str, interval: str = "5m", period: str = "30d") -> pd.DataFrame:
-    """Free, delayed data — fine for backtests and demos, NOT for real trading.
-    Yahoo limits intraday history (5m candles: about the last 60 days).
+    """Free, near-real-time data — fine for demos and paper trading, NOT for real trading.
+    Yahoo limits intraday history (1m: about 7 days, 5m: about 60 days). 3m is built from 1m.
     NSE symbols need the .NS suffix, e.g. RELIANCE.NS."""
     try:
         import yfinance as yf
     except ImportError as e:  # pragma: no cover
         raise RuntimeError("pip install yfinance to download data") from e
-    df = yf.download(symbol, interval=interval, period=period, progress=False,
-                     auto_adjust=False, threads=False)
+    df = yf.download(symbol, interval=_BASE_INTERVAL.get(interval, interval), period=period,
+                     progress=False, auto_adjust=False, threads=False)
     if df is None or df.empty:
         raise RuntimeError(f"no data returned for {symbol}")
-    return normalise(df)
+    return _finish(df, interval)
+
+
+def fetch_many_yfinance(symbols: list[str], interval: str = "5m", period: str = "5d") -> dict[str, pd.DataFrame]:
+    """One batched request for many symbols. Symbols with no data are simply left out."""
+    try:
+        import yfinance as yf
+    except ImportError as e:  # pragma: no cover
+        raise RuntimeError("pip install yfinance to download data") from e
+    raw = yf.download(list(symbols), interval=_BASE_INTERVAL.get(interval, interval), period=period,
+                      progress=False, auto_adjust=False, group_by="ticker", threads=True)
+    out: dict[str, pd.DataFrame] = {}
+    if raw is None or raw.empty:
+        return out
+    for sym in symbols:
+        try:
+            part = raw[sym] if isinstance(raw.columns, pd.MultiIndex) else raw
+            part = part.dropna(how="all")
+            if not part.empty:
+                out[sym] = _finish(part, interval)
+        except KeyError:
+            continue
+    return out
 
 
 def infer_interval(df: pd.DataFrame) -> pd.Timedelta:

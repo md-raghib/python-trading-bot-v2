@@ -11,3 +11,4 @@ logs/*
 data/*
 !data/.gitkeep
 reports/
+config.yaml.bak*

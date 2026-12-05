@@ -10,6 +10,7 @@ from pathlib import Path
 
 import yaml
 
+from .claude_strategy import ClaudeConfig
 from .costs import CostModel
 from .market_hours import MarketHours
 from .risk import RiskConfig
@@ -31,6 +32,7 @@ class Config:
     risk: RiskConfig = field(default_factory=RiskConfig)
     costs: CostModel = field(default_factory=CostModel)
     hours: MarketHours = field(default_factory=MarketHours)
+    claude: ClaudeConfig = field(default_factory=ClaudeConfig)
 
     @property
     def kill_file(self) -> Path:
@@ -62,6 +64,7 @@ def load_config(path: str | None) -> Config:
         close=_time(hours_raw.get("close", "15:30")),
         last_entry=_time(hours_raw.get("last_entry", "15:00")),
         square_off=_time(hours_raw.get("square_off", "15:15")),
+        first_entry=_time(hours_raw.get("first_entry", "09:15")),
         holidays={date.fromisoformat(str(d)) for d in hours_raw.get("holidays", []) or []},
     )
     return Config(
@@ -76,4 +79,5 @@ def load_config(path: str | None) -> Config:
         risk=RiskConfig(**(raw.get("risk") or {})),
         costs=CostModel(**(raw.get("costs") or {})),
         hours=hours,
+        claude=ClaudeConfig(**(raw.get("claude") or {})),
     )

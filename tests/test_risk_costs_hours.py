@@ -70,3 +70,11 @@ def test_market_hours():
     assert h.must_square_off(at(D, 15, 15))
     assert not h.is_trading_day(date(2026, 11, 3))   # holiday
     assert not h.is_trading_day(date(2026, 11, 7))   # Saturday
+
+
+def test_capital_sizing_scales_with_price():
+    from bot.risk import RiskConfig, RiskManager
+    rm = RiskManager(RiskConfig(fixed_qty=0, max_position_value=280000))
+    assert rm.position_size(100.0) == 2800
+    assert rm.position_size(1400.0) == 200
+    assert rm.position_size(0) == 0

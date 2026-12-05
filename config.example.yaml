@@ -1,39 +1,72 @@
 # Copy to config.yaml and edit. Secrets (Telegram token) go in .env, never here.
+# These defaults reproduce the 2021 bot (md-raghib/tradingBotPython, main.py).
 
-symbols: [RELIANCE.NS, TCS.NS, INFY.NS]   # Yahoo symbols (.NS = NSE)
-interval: 5m
-history_period: 5d        # how much history the paper loop downloads each poll
-poll_seconds: 30
-starting_cash: 100000
+# Volatile, liquid NSE stocks (find yours with: python -m bot scan --max-price 1500). SONATSOFTW = the stock the 2021 bot traded.
+symbols: [ADANIENT.NS, ADANIPORTS.NS, APOLLOHOSP.NS, ASIANPAINT.NS, AXISBANK.NS, BSE.NS, BAJAJ-AUTO.NS, BAJFINANCE.NS, BAJAJFINSV.NS, BEL.NS, BHARTIARTL.NS, CIPLA.NS, COALINDIA.NS, DRREDDY.NS, EICHERMOT.NS, ETERNAL.NS, GRASIM.NS, HCLTECH.NS, HDFCBANK.NS, HDFCLIFE.NS, HINDALCO.NS, HINDUNILVR.NS, ICICIBANK.NS, ITC.NS, INFY.NS, INDIGO.NS, JSWSTEEL.NS, JIOFIN.NS, KOTAKBANK.NS, LT.NS, M&M.NS, MARUTI.NS, MAXHEALTH.NS, NTPC.NS, NESTLEIND.NS, ONGC.NS, POWERGRID.NS, RELIANCE.NS, SBILIFE.NS, SHRIRAMFIN.NS, SBIN.NS, SUNPHARMA.NS, TCS.NS, TATACONSUM.NS, TMPV.NS, TATASTEEL.NS, TECHM.NS, TITAN.NS, TRENT.NS, ULTRACEMCO.NS]   # all Nifty 50 stocks (NSE list, 1 Dec 2026)
+interval: 3m              # 1m, 3m (built from 1m) or 5m. Video run 1 Dec: 3m
+history_period: 2d        # how much history the paper loop downloads each poll
+poll_seconds: 8           # price tick refresh
+starting_cash: 500000000  # simulated money: Rs50 crore, enough to hold 10,000 shares of many Nifty 50 stocks at once
 
-# >>> Replace with the exact rules of your 2021 bot <<<
 strategy:
-  ema_period: 20
+  style: classic          # classic = the 2021 rules; cross = simple long-only RSI-cross rule
+  ema_period: 10          # 2021 bot used TradingView's EMA10
   rsi_period: 14
-  rsi_buy: 30             # BUY when RSI crosses up through this AND close > EMA
-                          # (30 + "above EMA" rarely triggers on 5m NSE data; 50 = momentum version, ~70 trades/month on 5 stocks)
-  rsi_sell: 70            # EXIT when RSI reaches this OR close < EMA
+  long_rsi_min: 30        # BUY  when RSI is 30-70 AND price is above the EMA
+  long_rsi_max: 70
+  short_rsi_min: 50       # SHORT when RSI >= 50 AND price is below the EMA
+  long_exit_rsi_min: 30   # exit a long when RSI >= 30 AND price falls below the EMA
+  short_exit_rsi_max: 30  # exit a short when RSI <= 30 AND price rises above the EMA
 
-risk:                     # checked BEFORE every entry
-  max_trades_per_day: 5
-  max_loss_per_day: 2000
-  max_position_value: 50000
-  stop_loss_pct: 0.01
-  target_pct: 0.02
+risk:                     # checked BEFORE every entry (the 2021 bot had no limits)
+  fixed_qty: 10000            # 0 = size by capital (below). >0 = always this many shares. 10,000: a Rs1 move = Rs10,000 (video sizing)
+  max_position_value: 280000  # simulated Rs per position: 17 stocks x 2.8L ~ uses the whole Rs50L fund
+  stop_loss_pct: 0.003        # used only when stop_abs is 0
+  target_pct: 0.0048          # used only when target_abs is 0
+  stop_abs: 1.5               # stop Rs1.5 against the entry (rupees, like the 2021 bot's Rs5) -> Rs15,000 on 10,000 shares
+  target_abs: 3.0             # target Rs3 (2:1 reward:risk) -> Rs30,000 on 10,000 shares
+  noise_mult: 2.5             # skip a stock when its normal 3-min range (ATR) > 2.5 x the Rs1.5 stop (same filter as CLAUDE)
+  bias: short                 # market trend is down: longs only in stocks above today's open; shorts as normal
+  max_trades_per_day: 1000    # 50 stocks now
+  max_loss_per_day: 1000000   # simulated money: Rs10 lakh, same limit as CLAUDE
 
-# PLACEHOLDERS — set to your broker's real charges before trusting results
+# Trading costs are personal: set your own broker's charges here (0 = ignore costs).
 costs:
-  brokerage_per_order: 20
-  brokerage_pct: 0.0003
-  other_charges_pct: 0.0004
-  slippage_bps: 5
+  brokerage_per_order: 0
+  brokerage_pct: 0
+  other_charges_pct: 0
+  slippage_bps: 0
 
 market_hours:             # IST
   open: "09:15"
   close: "15:30"
-  last_entry: "15:00"
-  square_off: "15:15"
+  first_entry: "09:30"    # the 2021 bot waited until 09:30
+  last_entry: "14:50"
+  square_off: "15:00"     # the 2021 bot closed at 15:10; this run stops at 3pm
   holidays: []            # add NSE trading holidays, e.g. "2026-12-25"
 
 state_dir: state
 log_dir: logs
+
+# CLAUDE's strategy for `python -m bot duel` (YOU = the 2021 rules above, CLAUDE = these). Written before the live test, not tuned on its data.
+claude:
+  ema_fast: 9                # trend: EMA9 vs EMA21 on 1-minute candles, and price vs session VWAP
+  ema_slow: 21
+  breakout_bars: 15          # entry: close breaks the 15-candle high/low ...
+  vol_mult: 1.3              # ... with volume at least 1.3x the 20-candle average
+  atr_mult: 1.5              # stop = 1.5 x ATR14 (at least 0.25%, skip if wider than 0.8%)
+  rr: 2.0                    # target = 2x the stop distance
+  risk_per_trade: 10000      # rupees risked per trade (qty = risk / stop distance)
+  max_notional: 300000       # cap on one position's value
+  max_positions: 8
+  cooldown_min: 20           # no re-entry in the same stock for 20 minutes after an exit
+  time_stop_min: 45          # exit if not at +0.5R after 45 minutes
+  first_entry: "09:45"
+  last_entry: "14:30"
+  daily_loss_limit: 1000000  # stop entering after Rs10 lakh realised loss (same limit as YOU)
+  bias: short                # trend is down: shorts as normal; longs need a 75%-body candle AND the stock above today's open
+  mode: price_action         # 1 Dec: candles + swing structure (see bot/claude_strategy.py); 'trend' = the 30 Nov rules
+  stop_min_rs: 1.0           # stop at the signal candle, clamped to Rs1.0-1.5; target = rr x stop = Rs2-3
+  stop_max_rs: 1.5
+  fixed_qty: 10000           # video sizing: always 10,000 shares (Rs1 move = Rs10,000). 0 = risk-based sizing above
+                             # the simulated CLAUDE OPTIONS column mirrors these trades with 10,000 qty of the ATM option

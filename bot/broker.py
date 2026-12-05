@@ -1,7 +1,8 @@
 """Paper broker: pretends to place orders, applies costs + slippage, keeps a ledger.
+Supports long and short positions (side +1 / -1).
 
 There is deliberately no live broker in this project. If you add one later,
-implement the same buy()/sell() interface and keep paper mode as the default.
+implement the same open()/close() interface and keep paper mode as the default.
 """
 
 from __future__ import annotations
@@ -22,6 +23,7 @@ class Position:
     entry_time: datetime
     stop: float
     target: float
+    side: int = 1         # +1 long, -1 short
 
 
 @dataclass
@@ -36,6 +38,7 @@ class Trade:
     costs: float          # fees + slippage
     net_pnl: float
     reason: str
+    side: int = 1
 
 
 class PaperBroker:
@@ -46,33 +49,48 @@ class PaperBroker:
         self.positions: dict[str, Position] = {}
         self.trades: list[Trade] = []
 
-    def buy(self, symbol: str, qty: int, price: float, ts: datetime,
-            stop: float, target: float) -> Position:
+    def open(self, symbol: str, side: int, qty: int, price: float, ts: datetime,
+             stop: float, target: float) -> Position:
         if symbol in self.positions:
             raise ValueError(f"already holding {symbol}")
         if qty < 1:
             raise ValueError("qty must be >= 1")
-        fill = self.costs.fill_price(price, "BUY")
+        if side not in (1, -1):
+            raise ValueError("side must be +1 (long) or -1 (short)")
+        fill = self.costs.fill_price(price, "BUY" if side > 0 else "SELL")
         fees = self.costs.fees(fill, qty)
-        self.cash -= fill * qty + fees
-        pos = Position(symbol, qty, price, fill, fees, ts, stop, target)
+        if side > 0:
+            self.cash -= fill * qty + fees
+        else:
+            self.cash += fill * qty - fees
+        pos = Position(symbol, qty, price, fill, fees, ts, stop, target, side)
         self.positions[symbol] = pos
         return pos
 
-    def sell(self, symbol: str, price: float, ts: datetime, reason: str) -> Trade:
+    def close(self, symbol: str, price: float, ts: datetime, reason: str) -> Trade:
         pos = self.positions.pop(symbol)
-        fill = self.costs.fill_price(price, "SELL")
+        fill = self.costs.fill_price(price, "SELL" if pos.side > 0 else "BUY")
         fees = self.costs.fees(fill, pos.qty)
-        self.cash += fill * pos.qty - fees
-        gross = (price - pos.entry_raw) * pos.qty
-        net = (fill - pos.entry_fill) * pos.qty - pos.entry_fees - fees
+        if pos.side > 0:
+            self.cash += fill * pos.qty - fees
+        else:
+            self.cash -= fill * pos.qty + fees
+        gross = pos.side * (price - pos.entry_raw) * pos.qty
+        net = pos.side * (fill - pos.entry_fill) * pos.qty - pos.entry_fees - fees
         trade = Trade(symbol, pos.qty, pos.entry_time, pos.entry_fill, ts, fill,
-                      gross, gross - net, net, reason)
+                      gross, gross - net, net, reason, pos.side)
         self.trades.append(trade)
         return trade
 
+    # long-only aliases (original API)
+    def buy(self, symbol: str, qty: int, price: float, ts: datetime, stop: float, target: float) -> Position:
+        return self.open(symbol, 1, qty, price, ts, stop, target)
+
+    def sell(self, symbol: str, price: float, ts: datetime, reason: str) -> Trade:
+        return self.close(symbol, price, ts, reason)
+
     def equity(self, prices: dict[str, float]) -> float:
-        return self.cash + sum(p.qty * prices.get(s, p.entry_raw) for s, p in self.positions.items())
+        return self.cash + sum(p.side * p.qty * prices.get(s, p.entry_raw) for s, p in self.positions.items())
 
     # --- persistence (so a restart doesn't forget open paper positions) ---
     def to_dict(self) -> dict:
